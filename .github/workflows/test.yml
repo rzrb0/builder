@@ -8,11 +8,17 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: true
 
       - name: Fetch file
-        run: |
-          curl -L ${{ secrets.F_URL }} -o file.m3u
-          head -10 file.m3u
+        run: curl -L ${{ secrets.F_URL }} -o events.m3u
+
+      - name: Deploy file to Gist
+        uses: exuanbo/actions-deploy-gist@v1
+        with:
+          token: ${{ secrets.GIST_TOKEN }}
+          gist_id: ${{ secrets.GIST_ID }}
+          file_path: events.m3u
+          file_type: text
