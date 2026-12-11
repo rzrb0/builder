@@ -1,71 +1,68 @@
-import urllib.request
 import sys
 import os
-import json
-import base64
 
-
-HERO_URL = os.getenv("HERO_URL")
-HERO_UA = "MandraKodi2@@2.2.1@@@@A7B9X2"
-LOGO = "https://raw.githubusercontent.com/tv-logo/tv-logos/main/countries/international/dazn-int.png"
+FILE = "playlist.m3u"
+LOGO = "https://logos-world.net/wp-content/uploads/2025/07/Italian-Serie-A-Symbol-500x281.png"
 TEAMS = {"Atalanta", "Bologna", "Cagliari", "Como", "Fiorentina",
         "Frosinone", "Genoa", "Inter", "Juventus", "Lazio",
         "Lecce", "Milan", "Monza", "Napoli", "Parma",
         "Roma", "Sassuolo", "Torino", "Udinese", "Venezia"}
 
+def parsePlaylist(filepath):
+    if not os.path.exists(filepath):
+        return []
 
-def makeRequest(url, headers=None):
-    try:
-        req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=20) as r:
-            return r.read().decode('utf-8')
-    except Exception as e:
-        print(f"API non raggiungibile. [{e}]")
-        return None
+    with open(filepath, 'r', encoding='utf-8') as f:
+        lines = f.readlines()
 
-def getSource(url):
-    response = makeRequest(url, headers={'User-Agent': HERO_UA})
-    if not response:
-        return None
-    res = json.loads(response)
-    return res
+    blocks = []
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if line.startswith('#EXTINF:'):
+            name = line.split(',', 1)[-1].strip()
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith('http'):
+                i += 1
+                if lines[i].find('license_key') != -1:
+                    key = lines[i]
+            if i < len(lines) and lines[i].strip().startswith('http'):
+                blocks.append({
+                    'name': name,
+                    'mpd': lines[i],
+                    'key': key
+                })
+        else:
+            i += 1
+    return blocks
 
 def main():
-    
-    data = getSource(HERO_URL)
+    oldBlocks = parsePlaylist(FILE)
+    if not oldBlocks:
+        print(f"❌ Il file {FILE} non esiste. Nessun aggiornamento possibile.")
+        sys.exit(1)
+
     events = []
 
-    if data:
-        try:
-            for item in data["items"]:
-                target = any(i in item["title"] for i in TEAMS) or item["title"].find("DAZN 1 (MPD)")
-                if target != -1:
-                    start = item["title"].find("]")
-                    end = item["title"].find("[", start)
-                    title = item["title"][start + 1:end]
-                    b64 = item["myresolve"].replace("amstaff@@","").strip()
-                    payload = base64.b64decode(b64).decode("utf-8")
-                    arrTmp = payload.split("|")
-                    link = arrTmp[0]
-                    key = arrTmp[1]
-                    events.append('\n#EXTINF:-1 tvg-logo="'+LOGO+'" group-title="Eventi",'+title)
-                    events.append('\n#KODIPROP:inputstream.adaptive.manifest_type=mpd')
-                    events.append('\n#KODIPROP:inputstream.adaptive.license_type=clearkey')
-                    events.append('\n#KODIPROP:inputstream.adaptive.license_key='+key)
-                    events.append('\n'+link)
-        except:
-            print("La struttura dei dati ricevuti non corrisponde al previsto.")
+    for block in oldBlocks:        
+        target = any(i in block['name'] for i in TEAMS) or block['name'].find('DAZN 1')
+        if target != -1:
+            events.append('#EXTINF:-1 tvg-logo="'+LOGO+'" group-title="Serie A",'+block['name']+'\n')
+            events.append('#KODIPROP:inputstream.adaptive.manifest_type=mpd\n')
+            events.append('#KODIPROP:inputstream.adaptive.license_type=clearkey\n')
+            events.append(block['key'])
+            events.append(block['mpd'])
 
     with open('events.m3u', 'w', encoding='utf-8') as f:
-        f.write("#EXTM3U")
+        f.write("#EXTM3U\n")
         for line in events:
-            f.write(line)    
-
+            f.write(line)
+    
     if events:
         print(f"{len(events)//5} eventi trovati.")
     else:
         print("Nessun evento trovato!")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()
